@@ -1,0 +1,13 @@
+{
+  "serverUrl": "http://192.168.1.206:4000",
+  "agentToken": "change-this-agent-token-1234",
+  "employeeName": "",
+  "sampleIntervalSec": 5,
+  "sendIntervalSec": 60,
+  "idleThresholdSec": 120,
+  "sendWindowTitles": true,
+  "screenshots": true,
+  "screenshotIntervalSec": 300,
+  "screenshotMaxWidth": 1366,
+  "screenshotQuality": 45
+}

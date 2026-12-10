@@ -62,6 +62,7 @@ router.get('/alert-settings', async (_req, res) => {
 router.put('/alert-settings', async (req, res) => {
   const next = await setAlertSettings(req.body || {});
   res.json(next);
+  emitChange('settings', { alerts: next }); // other open tabs follow along
   // re-check immediately so the dashboard reflects the new thresholds without waiting a minute
   evaluateNow().catch(() => {});
 });

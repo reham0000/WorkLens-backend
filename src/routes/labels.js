@@ -5,6 +5,7 @@ import { getDb } from '../db.js';
 import { requireAdmin } from '../auth.js';
 import { CLASSES, labelKey, normalizeApp } from '../ml/tokenizer.js';
 import { getClassifier, invalidateLabels } from '../ml/classifier.js';
+import { emitChange } from '../realtime.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -67,6 +68,8 @@ router.post('/labels', async (req, res) => {
   await getDb().collection('labels').bulkWrite(ops);
   invalidateLabels();
   res.json({ ok: true, saved: ops.length });
+  // a label changes how past activity is classified, so every report changes too
+  emitChange('labels', { saved: ops.length });
 });
 
 // DELETE /api/labels/:id
@@ -75,6 +78,7 @@ router.delete('/labels/:id', async (req, res) => {
   await getDb().collection('labels').deleteOne({ _id: new ObjectId(req.params.id) });
   invalidateLabels();
   res.json({ ok: true });
+  emitChange('labels', { deleted: 1 });
 });
 
 export default router;

@@ -5,6 +5,7 @@ import { requireAdmin } from '../auth.js';
 import { getClassifier } from '../ml/classifier.js';
 import { dayRange } from '../time.js';
 import { getAgentConfig, setAgentConfig } from '../agentConfig.js';
+import { emitChange } from '../realtime.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -16,7 +17,9 @@ router.get('/screenshot-config', async (_req, res) => {
 });
 
 router.put('/screenshot-config', async (req, res) => {
-  res.json(await setAgentConfig(req.body || {}));
+  const next = await setAgentConfig(req.body || {});
+  res.json(next);
+  emitChange('settings', { screenshots: next }); // other open tabs follow along
 });
 
 // GET /api/screenshots?employeeId=..&date=YYYY-MM-DD  -> list (without image bytes)
@@ -65,8 +68,9 @@ router.get('/screenshots/:id/image', async (req, res) => {
 // DELETE /api/screenshots/:id
 router.delete('/screenshots/:id', async (req, res) => {
   if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: 'bad id' });
-  await getDb().collection('screenshots').deleteOne({ _id: new ObjectId(req.params.id) });
+  const doc = await getDb().collection('screenshots').findOneAndDelete({ _id: new ObjectId(req.params.id) }, { projection: { employeeId: 1 } });
   res.json({ ok: true });
+  emitChange('screenshots', { employeeId: doc?.employeeId ?? null });
 });
 
 export default router;

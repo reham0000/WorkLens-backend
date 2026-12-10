@@ -11,6 +11,7 @@ import modelRoutes from './routes/model.js';
 import screenshotRoutes from './routes/screenshots.js';
 import inviteRoutes from './routes/invites.js';
 import alertRoutes from './routes/alerts.js';
+import systemRoutes from './routes/system.js';
 import { startAlertsEngine } from './alerts/engine.js';
 
 const app = express();
@@ -41,6 +42,7 @@ app.use('/api', labelRoutes);
 app.use('/api', modelRoutes);
 app.use('/api', screenshotRoutes);
 app.use('/api', alertRoutes);
+app.use('/api', systemRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error(err);

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin } from '../auth.js';
 import { getModelInfo, trainAndSave, getClassifier } from '../ml/classifier.js';
 import { getDb } from '../db.js';
+import { emitChange } from '../realtime.js';
 
 const router = Router();
 router.use(requireAdmin);
@@ -18,7 +19,10 @@ router.post('/model/train', async (_req, res) => {
   if (training) return res.status(409).json({ error: 'Training already running' });
   training = true;
   try {
-    res.json({ ok: true, metrics: await trainAndSave() });
+    const metrics = await trainAndSave();
+    res.json({ ok: true, metrics });
+    // a new model re-classifies everything, so reports and the model page both change
+    emitChange('model', { accuracy: metrics.accuracy ?? null });
   } finally {
     training = false;
   }

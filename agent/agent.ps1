@@ -89,10 +89,11 @@ function Send-Queue {
     segments   = $batch
   } | ConvertTo-Json -Depth 5 -Compress
   try {
-    Invoke-RestMethod -Uri "$($cfg.serverUrl.TrimEnd('/'))/api/agent/activity" -Method Post `
+    $resp = Invoke-RestMethod -Uri "$($cfg.serverUrl.TrimEnd('/'))/api/agent/activity" -Method Post `
       -Headers @{ 'x-agent-token' = $cfg.agentToken } -ContentType 'application/json; charset=utf-8' `
-      -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20 | Out-Null
+      -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
     $queue.RemoveRange(0, $batch.Count)
+    if ($resp) { Update-AgentConfig $resp.config }   # live screenshot settings from the server
   } catch {
     Write-Log "send failed: $($_.Exception.Message)"
     while ($queue.Count -gt 20000) { $queue.RemoveAt(0) }  # cap ~1 week offline
@@ -112,6 +113,19 @@ $shotInterval = [int](Get-Cfg 'screenshotIntervalSec' 300)
 $shotMaxWidth = [int](Get-Cfg 'screenshotMaxWidth' 1366)
 $shotQuality  = [long](Get-Cfg 'screenshotQuality' 45)
 $jpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+
+# The server can change the screenshot interval / on-off live (sent back in the activity reply).
+function Update-AgentConfig($c) {
+  if ($null -eq $c) { return }
+  if ($null -ne $c.screenshotIntervalSec) {
+    $v = [int]$c.screenshotIntervalSec
+    if ($v -ge 10 -and $v -le 7200 -and $v -ne $script:shotInterval) {
+      $script:shotInterval = $v
+      Write-Log "screenshot interval changed to $v sec"
+    }
+  }
+  if ($null -ne $c.screenshots) { $script:shotEnabled = [bool]$c.screenshots }
+}
 
 function ConvertTo-JpegBase64($bmp, [int]$maxWidth, [long]$quality) {
   $scale = [Math]::Min(1.0, $maxWidth / $bmp.Width)

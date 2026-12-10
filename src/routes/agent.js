@@ -4,6 +4,7 @@ import { getDb } from '../db.js';
 import { requireAgent } from '../auth.js';
 import { normalizeApp } from '../ml/tokenizer.js';
 import { emitChange } from '../realtime.js';
+import { getAgentConfig } from '../agentConfig.js';
 
 const router = Router();
 const MAX_SEGMENT_SEC = 15 * 60;
@@ -68,7 +69,9 @@ router.post('/activity', requireAgent, async (req, res) => {
     delete update.$setOnInsert.name;
   }
   const r = await db.collection('employees').updateOne({ _id: employeeId }, update, { upsert: true });
-  res.json({ ok: true, saved: docs.length });
+  // tell the agent the current screenshot settings so it can adjust live (no reinstall needed)
+  const config = await getAgentConfig();
+  res.json({ ok: true, saved: docs.length, config });
 
   // live update: tell the dashboard new data arrived
   emitChange('activity', { employeeId });

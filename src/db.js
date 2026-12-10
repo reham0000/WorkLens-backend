@@ -18,6 +18,9 @@ export async function connectDb() {
     db.collection('screenshots').createIndex({ employeeId: 1, takenAt: 1 }),
     db.collection('invites').createIndex({ agentToken: 1 }, { unique: true }),
     db.collection('invites').createIndex({ createdAt: -1 }),
+    db.collection('alerts').createIndex({ dedupeKey: 1 }, { unique: true }),
+    db.collection('alerts').createIndex({ acknowledged: 1, createdAt: -1 }),
+    db.collection('alerts').createIndex({ createdAt: 1 }, { name: 'ttl_alerts', expireAfterSeconds: 30 * 86400 }),
     ensureScreenshotTtl(db),
   ]);
   return db;

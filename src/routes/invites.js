@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { getDb } from '../db.js';
 import { forgetAgentToken, requireAdmin } from '../auth.js';
 import { emitChange } from '../realtime.js';
+import { getAgentConfig } from '../agentConfig.js';
 
 const router = Router();
 const AGENT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'agent');
@@ -103,10 +104,12 @@ const STATUS_MESSAGE = {
 async function monitoringInfo() {
   try {
     const cfg = JSON.parse(await fs.readFile(path.join(AGENT_DIR, 'config.json'), 'utf8'));
+    // the admin can change the screenshot setting live from the dashboard -> show the current value
+    const live = await getAgentConfig();
     return {
       windowTitles: cfg.sendWindowTitles !== false,
-      screenshots: Boolean(cfg.screenshots),
-      screenshotMinutes: Math.round((cfg.screenshotIntervalSec || 300) / 60),
+      screenshots: live.screenshots,
+      screenshotMinutes: Math.round(live.screenshotIntervalSec / 60),
       idleMinutes: Math.round((cfg.idleThresholdSec || 120) / 60),
     };
   } catch {

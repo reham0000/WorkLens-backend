@@ -4,9 +4,20 @@ import { getDb } from '../db.js';
 import { requireAdmin } from '../auth.js';
 import { getClassifier } from '../ml/classifier.js';
 import { dayRange } from '../time.js';
+import { getAgentConfig, setAgentConfig } from '../agentConfig.js';
 
 const router = Router();
 router.use(requireAdmin);
+
+// GET/PUT screenshot capture settings (how often the agent takes a screenshot).
+// Applies to every PC; installed agents pick it up on their next report.
+router.get('/screenshot-config', async (_req, res) => {
+  res.json(await getAgentConfig());
+});
+
+router.put('/screenshot-config', async (req, res) => {
+  res.json(await setAgentConfig(req.body || {}));
+});
 
 // GET /api/screenshots?employeeId=..&date=YYYY-MM-DD  -> list (without image bytes)
 router.get('/screenshots', async (req, res) => {

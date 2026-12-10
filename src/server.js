@@ -10,6 +10,8 @@ import labelRoutes from './routes/labels.js';
 import modelRoutes from './routes/model.js';
 import screenshotRoutes from './routes/screenshots.js';
 import inviteRoutes from './routes/invites.js';
+import alertRoutes from './routes/alerts.js';
+import { startAlertsEngine } from './alerts/engine.js';
 
 const app = express();
 app.use(cors({ origin: (process.env.FRONTEND_ORIGIN || 'http://localhost:3000').split(',') }));
@@ -38,6 +40,7 @@ app.use('/api', reportRoutes);
 app.use('/api', labelRoutes);
 app.use('/api', modelRoutes);
 app.use('/api', screenshotRoutes);
+app.use('/api', alertRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error(err);
@@ -48,7 +51,10 @@ const port = Number(process.env.PORT) || 4000;
 const httpServer = createServer(app);
 initRealtime(httpServer); // live updates over Socket.IO
 connectDb()
-  .then(() => httpServer.listen(port, '0.0.0.0', () => console.log(`API running on http://localhost:${port}`)))
+  .then(() => {
+    startAlertsEngine(); // background rule engine for idle / distraction / offline alerts
+    httpServer.listen(port, '0.0.0.0', () => console.log(`API running on http://localhost:${port}`));
+  })
   .catch((err) => {
     console.error('MongoDB connection failed:', err.message);
     process.exit(1);

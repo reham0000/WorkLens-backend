@@ -3,7 +3,7 @@ import { getDb } from '../db.js';
 import { requireAdmin, forgetAgentToken } from '../auth.js';
 import { getClassifier } from '../ml/classifier.js';
 import { emitChange } from '../realtime.js';
-import { dayRange, localDateTime, rangeOf } from '../time.js';
+import { dayRange, isOffDay, localDateTime, rangeOf } from '../time.js';
 import {
   addFact,
   agentHealth,
@@ -205,11 +205,14 @@ router.get('/reports/export', async (req, res) => {
 
   const range = rangeOf(req.query.from, req.query.to);
   const employeeIds = parseIds(req.query.employeeIds);
-  const [employees, facts] = await Promise.all([
+  const [employees, rawFacts] = await Promise.all([
     getEmployees(employeeIds),
     kind === 'activities' ? Promise.resolve([]) : loadFacts({ ...range, employeeIds }),
   ]);
-  const report = await buildReport(kind, { facts, employees, range, employeeIds });
+  // Reports leave out weekly days off (e.g. Friday) so an off day never drags
+  // down averages, scores or attendance. See OFF_DAYS in time.js.
+  const facts = rawFacts.filter((f) => !isOffDay(f.date));
+  const report = await buildReport(kind, { facts, employees, range, employeeIds, excludeOffDays: true });
 
   const sortKey = def.columns.some((c) => c.key === req.query.sort) ? req.query.sort : def.defaultSort[0];
   const dir = req.query.dir === 'asc' || req.query.dir === 'desc' ? req.query.dir : def.defaultSort[1];

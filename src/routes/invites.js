@@ -98,7 +98,7 @@ router.delete('/invites/:code', requireAdmin, async (req, res) => {
 const STATUS_MESSAGE = {
   revoked: 'This invite was cancelled. Ask your admin for a new link.',
   expired: 'This invite link has expired. Ask your admin for a new link.',
-  installed: 'This invite was already used. Office Monitor is installed.',
+  installed: 'This invite was already used. Prohori is installed.',
 };
 
 async function monitoringInfo() {
@@ -156,6 +156,39 @@ function psMessage(text) {
   return `Write-Host ''\nWrite-Host ${psQuote(text)} -ForegroundColor Red\nWrite-Host ''\n`;
 }
 
+/* A double-click installer, for employees who never use PowerShell.
+   It is a tiny .cmd that runs the same one-line command as below. */
+router.get('/install/:code/download', async (req, res) => {
+  const inv = await invites().findOne({ _id: req.params.code });
+  const notice = (msg) => ['@echo off', 'title Prohori', 'echo.', `echo   ${msg}`, 'echo.', 'pause'];
+
+  let lines;
+  if (!inv) lines = notice('This invite link is not valid. Ask your admin for a new one.');
+  else {
+    const status = inviteStatus(inv);
+    if (status === 'pending') lines = notice('Open the invite link in your browser and click "I agree" first.');
+    else if (status !== 'agreed') lines = notice(STATUS_MESSAGE[status]);
+    else {
+      await invites().updateOne({ _id: inv._id }, { $set: { scriptServedAt: new Date() } });
+      lines = [
+        '@echo off',
+        'title Install Prohori',
+        'echo.',
+        'echo   Installing Prohori on this PC...',
+        'echo   If Windows asks for permission, click Yes.',
+        'echo.',
+        `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm '${serverUrl(req)}/api/install/${inv._id}' | iex"`,
+        'echo.',
+        'pause',
+      ];
+    }
+  }
+
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'attachment; filename="Install Prohori.cmd"');
+  res.send(`${lines.join('\r\n')}\r\n`); // .cmd files need CRLF
+});
+
 router.get('/install/:code', async (req, res) => {
   res.type('text/plain; charset=utf-8');
   const inv = await invites().findOne({ _id: req.params.code });
@@ -168,11 +201,12 @@ router.get('/install/:code', async (req, res) => {
   const config = { ...template, serverUrl: serverUrl(req), agentToken: inv.agentToken, employeeName: inv.name };
   const configBytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify(config, null, 2), 'utf8')]);
   const agentBytes = await fs.readFile(path.join(AGENT_DIR, 'agent.ps1'));
+  const updaterBytes = await fs.readFile(path.join(AGENT_DIR, 'prohori-updater.ps1'));
   const selfUrl = `${serverUrl(req)}/api/install/${inv._id}`;
 
   await invites().updateOne({ _id: inv._id }, { $set: { scriptServedAt: new Date() } });
 
-  res.send(`# Office Monitor installer for ${inv.name.replace(/[\r\n]/g, ' ')}
+  res.send(`# Prohori installer for ${inv.name.replace(/[\r\n]/g, ' ')}
 & {
   $ErrorActionPreference = 'Stop'
   $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -184,7 +218,7 @@ router.get('/install/:code', async (req, res) => {
   }
   try {
     Write-Host ''
-    Write-Host 'Installing Office Monitor...' -ForegroundColor Cyan
+    Write-Host 'Installing Prohori...' -ForegroundColor Cyan
     $target = 'C:\\ProgramData\\OfficeMonitor'
 
     # stop an older copy if one is running
@@ -208,6 +242,16 @@ router.get('/install/:code', async (req, res) => {
     Register-ScheduledTask -TaskName 'OfficeMonitorAgent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
     Start-ScheduledTask -TaskName 'OfficeMonitorAgent'
 
+    # Auto-updater: from now on this PC fetches new agent versions by itself (hourly, SYSTEM).
+    # It only installs agent.ps1 when the published SHA256 matches what it downloaded.
+    [IO.File]::WriteAllBytes("$target\\prohori-updater.ps1", [Convert]::FromBase64String('${b64(updaterBytes)}'))
+    (Get-FileHash "$target\\agent.ps1" -Algorithm SHA256).Hash.ToLower() | Out-File "$target\\agent.version" -Encoding ascii -NoNewline
+    $uAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $target + '\\prohori-updater.ps1"')
+    $uTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
+    $uPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $uSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName 'OfficeMonitorUpdater' -Action $uAction -Trigger $uTrigger -Principal $uPrincipal -Settings $uSettings -Force | Out-Null
+
     Start-Sleep -Seconds 4
     $running = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*OfficeMonitor\\agent.ps1*' }
     if (-not $running) {
@@ -219,6 +263,7 @@ router.get('/install/:code', async (req, res) => {
 
     Write-Host ''
     Write-Host ${psQuote(`Done! This PC is now connected as "${inv.name}".`)} -ForegroundColor Green
+    Write-Host 'Auto-update is on: this PC keeps the agent up to date by itself.' -ForegroundColor Green
     Write-Host 'You can close this window.'
     Write-Host ''
   } catch {

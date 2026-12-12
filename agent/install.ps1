@@ -27,5 +27,23 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName 'OfficeMonitorAgent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName 'OfficeMonitorAgent'
 
-Write-Host 'Office Monitor agent installed and started.' -ForegroundColor Green
+# Auto-updater: this PC then fetches new agent versions by itself (hourly, as SYSTEM).
+$updaterSource = Join-Path $PSScriptRoot 'prohori-updater.ps1'
+if (Test-Path $updaterSource) {
+  Copy-Item $updaterSource $target -Force
+  (Get-FileHash (Join-Path $target 'agent.ps1') -Algorithm SHA256).Hash.ToLower() |
+    Out-File (Join-Path $target 'agent.version') -Encoding ascii -NoNewline
+
+  $uAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
+    -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $target 'prohori-updater.ps1'))
+  $uTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
+  $uPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+  $uSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  Register-ScheduledTask -TaskName 'OfficeMonitorUpdater' -Action $uAction -Trigger $uTrigger -Principal $uPrincipal -Settings $uSettings -Force | Out-Null
+  Write-Host 'Auto-update is on (hourly). Log: C:\ProgramData\OfficeMonitor\updater.log' -ForegroundColor Green
+} else {
+  Write-Host 'prohori-updater.ps1 not found next to this script - auto-update NOT installed.' -ForegroundColor Yellow
+}
+
+Write-Host 'Prohori agent installed and started.' -ForegroundColor Green
 Write-Host "Log: %LOCALAPPDATA%\OfficeMonitor\agent.log"

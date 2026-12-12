@@ -1,7 +1,7 @@
 // Downloadable reports. Every report is { columns, rows } and can be sent as JSON (preview) or CSV.
 import { getDb } from '../db.js';
 import { getClassifier } from '../ml/classifier.js';
-import { localDateTime } from '../time.js';
+import { isOffDay, localDate, localDateTime } from '../time.js';
 import { appTotals, emptyTotals, addFact, finish, summaryRows, windowTotals } from './facts.js';
 
 const H = (key, label) => ({ key, label, type: 'hours' });
@@ -83,7 +83,7 @@ export const REPORTS = {
 
 const MAX_RAW_ROWS = 50000;
 
-export async function buildReport(kind, { facts, employees, range, employeeIds }) {
+export async function buildReport(kind, { facts, employees, range, employeeIds, excludeOffDays = false }) {
   const def = REPORTS[kind];
   if (!def) throw Object.assign(new Error(`Unknown report: ${kind}`), { status: 400 });
   const names = new Map(employees.map((e) => [e._id, e.name]));
@@ -144,7 +144,9 @@ export async function buildReport(kind, { facts, employees, range, employeeIds }
       getDb().collection('activities').find(match).sort({ start: 1 }).limit(MAX_RAW_ROWS).toArray(),
       getClassifier(),
     ]);
-    rows = docs.map((d) => ({
+    rows = docs
+      .filter((d) => !excludeOffDays || !isOffDay(localDate(d.start)))
+      .map((d) => ({
       employeeId: d.employeeId,
       name: nameOf(d.employeeId),
       start: d.start,

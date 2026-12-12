@@ -1,4 +1,4 @@
-# Office Monitor Agent
+# Prohori Agent
 # Every few seconds it records the active app, window title and idle state, and sends them to the server.
 # It also takes a periodic screenshot. It does NOT record keystrokes.
 

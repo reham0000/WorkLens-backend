@@ -52,3 +52,27 @@ export function rangeOf(fromStr, toStr, maxDays = 92) {
 export function localHour(d) {
   return new Date(d.getTime() + offsetMin() * 60000).getUTCHours();
 }
+
+// ---- weekly days off (excluded from reports) ----
+// OFF_DAYS is a comma list of weekday numbers, Sun=0 .. Sat=6. Default: Friday (5).
+export function offDays() {
+  const raw = process.env.OFF_DAYS;
+  if (raw == null || raw === '') return new Set([5]);
+  const set = new Set(
+    String(raw)
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+  );
+  return set;
+}
+
+/** Weekday (Sun=0..Sat=6) for a local 'YYYY-MM-DD' string. */
+export function weekdayOf(dateStr) {
+  return new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+}
+
+/** Is this local 'YYYY-MM-DD' a configured day off? */
+export function isOffDay(dateStr) {
+  return offDays().has(weekdayOf(dateStr));
+}

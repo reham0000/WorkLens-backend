@@ -42,7 +42,7 @@ function scoreFill(v) {
  */
 export async function toXlsx(report, meta = {}) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Office Monitor';
+  wb.creator = 'Prohori';
   wb.created = new Date();
   const ws = wb.addWorksheet(report.title.slice(0, 28), {
     views: [{ state: 'frozen', ySplit: 6 }], // keep the header visible while scrolling
@@ -56,7 +56,7 @@ export async function toXlsx(report, meta = {}) {
   // ---- Letterhead ----
   ws.mergeCells(`A1:${lastColLetter}1`);
   const t1 = ws.getCell('A1');
-  t1.value = 'Office Monitor';
+  t1.value = 'Prohori';
   t1.font = { name: 'Calibri', size: 18, bold: true, color: { argb: 'FFFFFFFF' } };
   t1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   t1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND } };

@@ -19,6 +19,12 @@ export async function loadModel() {
   return cachedModel;
 }
 
+/** The trained model itself (null when none has been trained yet). */
+export async function getModel() {
+  if (!modelLoaded) await loadModel();
+  return cachedModel;
+}
+
 async function getLabels() {
   if (!labelCache) {
     const docs = await getDb().collection('labels').find({}, { projection: { key: 1, label: 1 } }).toArray();

@@ -43,9 +43,17 @@ router.get('/labels/unlabeled', async (req, res) => {
   res.json(items);
 });
 
-// GET /api/labels
+// GET /api/labels -> the newest labels, plus how many there are in total.
+// The list is capped so the page stays light; `total` is the real count, which is what the
+// counter must show - otherwise it looks stuck once you pass the cap.
+const LABEL_PAGE = 1000;
 router.get('/labels', async (_req, res) => {
-  res.json(await getDb().collection('labels').find().sort({ updatedAt: -1 }).limit(1000).toArray());
+  const labels = getDb().collection('labels');
+  const [items, total] = await Promise.all([
+    labels.find().sort({ updatedAt: -1 }).limit(LABEL_PAGE).toArray(),
+    labels.countDocuments(),
+  ]);
+  res.json({ items, total, limit: LABEL_PAGE });
 });
 
 // POST /api/labels  { app, title, label }  or  { items: [...] }

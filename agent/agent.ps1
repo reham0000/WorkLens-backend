@@ -48,6 +48,37 @@ Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 $employeeId = "$($env:COMPUTERNAME)-$($env:USERNAME)".ToLower()
 $employeeName = if ($cfg.employeeName) { $cfg.employeeName } else { $env:USERNAME }
 
+# --- Health, reported to the server so the Agent health page can show it ---
+# version is the SHA256 of the script actually running, the same number deploy.sh publishes
+# as version.txt, so the dashboard can tell at a glance which PCs are behind.
+#
+# The updater runs as SYSTEM and a normal user cannot even read its scheduled task
+# ("Access is denied"), so its health is read from the files it leaves in ProgramData,
+# which every user can see.
+$agentStartedAt = (Get-Date).ToUniversalTime().ToString('o')
+$agentVersion = try { (Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLower() } catch { $null }
+$updaterDir = 'C:\ProgramData\OfficeMonitor'
+$updaterLastChecked = [datetime]::MinValue
+$updaterInfo = $null
+function Get-FileTimeIso($path) {
+  try { if (Test-Path $path) { return (Get-Item $path).LastWriteTimeUtc.ToString('o') } } catch {}
+  $null
+}
+function Get-UpdaterInfo {
+  # Refresh at most every 15 minutes; nothing here changes faster than hourly.
+  if (((Get-Date) - $script:updaterLastChecked).TotalMinutes -lt 15) { return $script:updaterInfo }
+  $script:updaterLastChecked = Get-Date
+  $script:updaterInfo = @{
+    installed = (Test-Path (Join-Path $updaterDir 'prohori-updater.ps1'))
+    # written on every check, so it proves the updater is still running even when there is
+    # nothing new to install (older updaters do not write it - then it stays null)
+    lastCheck = Get-FileTimeIso (Join-Path $updaterDir 'updater.last')
+    # the moment the agent was last actually replaced
+    lastUpdate = Get-FileTimeIso (Join-Path $updaterDir 'agent.version')
+  }
+  $script:updaterInfo
+}
+
 function Write-Log($msg) {
   try {
     if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 1MB) { Remove-Item $logFile -Force }
@@ -87,11 +118,16 @@ function Send-Queue {
     hostname   = $env:COMPUTERNAME
     username   = $env:USERNAME
     segments   = $batch
+    agent      = @{
+      version   = $agentVersion
+      startedAt = $agentStartedAt
+      updater   = (Get-UpdaterInfo)
+    }
   } | ConvertTo-Json -Depth 5 -Compress
   try {
     $resp = Invoke-RestMethod -Uri "$($cfg.serverUrl.TrimEnd('/'))/api/agent/activity" -Method Post `
       -Headers @{ 'x-agent-token' = $cfg.agentToken } -ContentType 'application/json; charset=utf-8' `
-      -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
+      -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 8
     $queue.RemoveRange(0, $batch.Count)
     if ($resp) { Update-AgentConfig $resp.config }   # live screenshot settings from the server
   } catch {
@@ -169,7 +205,7 @@ function Send-Screenshot($snap) {
   } | ConvertTo-Json -Compress
   Invoke-RestMethod -Uri "$($cfg.serverUrl.TrimEnd('/'))/api/agent/screenshot" -Method Post `
     -Headers @{ 'x-agent-token' = $cfg.agentToken } -ContentType 'application/json; charset=utf-8' `
-    -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60 | Out-Null
+    -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 25 | Out-Null
 }
 
 Write-Log 'agent started'
@@ -177,6 +213,11 @@ $current = $null
 $lastSend = [DateTime]::UtcNow
 # prothom screenshot agent chalu howar 1 minute por
 $lastShot = [DateTime]::UtcNow.AddSeconds(60 - $shotInterval)
+
+# A gap longer than this means the PC really slept/hibernated, so that time is not counted.
+# It must stay well above the longest a loop pass can block on the network (send 8s + screenshot 25s),
+# or a slow upload would be mistaken for sleep and its seconds would be thrown away.
+$sleepGapSec = [Math]::Max(45, $cfg.sampleIntervalSec * 4)
 
 while ($true) {
   try {
@@ -186,11 +227,11 @@ while ($true) {
     # After sleep/hibernate (a big gap) close the old segment and start a new one
     $gap = if ($current) { ($now - $current.endDt).TotalSeconds } else { 0 }
 
-    if ($current -and $gap -lt ($cfg.sampleIntervalSec * 4) -and $current.app -eq $snap.app -and $current.title -eq $snap.title -and $current.idle -eq $snap.idle) {
+    if ($current -and $gap -lt $sleepGapSec -and $current.app -eq $snap.app -and $current.title -eq $snap.title -and $current.idle -eq $snap.idle) {
       $current.endDt = $now
     } else {
       if ($current) {
-        if ($gap -lt ($cfg.sampleIntervalSec * 4)) { $current.endDt = $now }
+        if ($gap -lt $sleepGapSec) { $current.endDt = $now }
         if (($current.endDt - $current.startDt).TotalSeconds -ge 1) {
           [void]$queue.Add([pscustomobject]@{ app = $current.app; title = $current.title; idle = $current.idle; start = (Iso $current.startDt); end = (Iso $current.endDt) })
         }

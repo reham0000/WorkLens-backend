@@ -15,6 +15,27 @@ function wrongPc(req, hostname) {
   return Boolean(inv?.hostname && String(hostname || '').toLowerCase() !== inv.hostname);
 }
 
+const isoOrNull = (v) => {
+  const d = new Date(v);
+  return v && !Number.isNaN(d.getTime()) ? d : null;
+};
+
+/**
+ * What the agent reports about itself, for the Agent health page. Older agents send nothing,
+ * and then no field is written, so whatever was stored last time is kept.
+ */
+function agentHealthFields(agent) {
+  if (!agent || typeof agent !== 'object') return {};
+  const u = agent.updater ?? {};
+  return {
+    agentVersion: typeof agent.version === 'string' ? agent.version.toLowerCase().slice(0, 64) : null,
+    agentStartedAt: isoOrNull(agent.startedAt),
+    updaterInstalled: Boolean(u.installed),
+    updaterLastCheck: isoOrNull(u.lastCheck),
+    updaterLastUpdate: isoOrNull(u.lastUpdate),
+  };
+}
+
 /** First report from an invited PC: mark the invite as installed and remember the PC. */
 async function claimInvite(req, employeeId, hostname) {
   const inv = req.invite;
@@ -46,6 +67,9 @@ router.post('/activity', requireAgent, async (req, res) => {
     const duration = Math.round((end - start) / 1000);
     if (duration <= 0 || duration > MAX_SEGMENT_SEC) continue;
     docs.push({
+      // Same segment, same id. If a send times out after the server already saved it, the agent
+      // keeps it queued and sends it again - without this the time would be counted twice.
+      _id: `${employeeId.slice(0, 100)}|${start.getTime()}|${end.getTime()}`,
       employeeId: employeeId.slice(0, 100),
       app: normalizeApp(s.app).slice(0, 100),
       title: String(s.title || '').slice(0, 300),
@@ -57,11 +81,19 @@ router.post('/activity', requireAgent, async (req, res) => {
   }
 
   const db = getDb();
-  if (docs.length) await db.collection('activities').insertMany(docs, { ordered: false });
+  if (docs.length) {
+    try {
+      await db.collection('activities').insertMany(docs, { ordered: false });
+    } catch (err) {
+      // Re-sent segments collide on _id (code 11000) and are simply skipped; anything else is real.
+      const writeErrors = err?.writeErrors ?? [];
+      if (!writeErrors.length || writeErrors.some((e) => (e.err?.code ?? e.code) !== 11000)) throw err;
+    }
+  }
   // the name typed in the invite is used for the employee who installed it
   const firstInviteReport = await claimInvite(req, employeeId, hostname);
   const update = {
-    $set: { hostname, username, lastSeen: new Date() },
+    $set: { hostname, username, lastSeen: new Date(), ...agentHealthFields(req.body.agent) },
     $setOnInsert: { name: name || employeeId, createdAt: new Date() },
   };
   if (firstInviteReport) {

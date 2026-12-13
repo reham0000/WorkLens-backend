@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAdmin } from '../auth.js';
 import { getModelInfo, trainAndSave, getClassifier, getModel } from '../ml/classifier.js';
-import { tokenize, normalizeApp } from '../ml/tokenizer.js';
+import { tokenize, canonicalApp, conceptNames } from '../ml/tokenizer.js';
 import { getDb } from '../db.js';
 import { emitChange } from '../realtime.js';
 
@@ -40,12 +40,15 @@ router.post('/model/predict', async (req, res) => {
   if (model) {
     const vocab = new Set(model.vocab);
     const tokens = tokenize(app, title);
-    const unknown = [...new Set(tokens.filter((t) => !vocab.has(t) && !t.includes('_')))];
+    // cn: tokens are the meaning layer, reported separately as `concepts`.
+    const plain = tokens.filter((t) => !t.includes('_') && !t.startsWith('cn:'));
+    const unknown = [...new Set(plain.filter((t) => !vocab.has(t)))];
     out.coverage = {
-      known: tokens.filter((t) => vocab.has(t)).length,
-      total: tokens.length,
-      knownApp: vocab.has(`app:${normalizeApp(app)}`),
+      known: plain.filter((t) => vocab.has(t)).length,
+      total: plain.length,
+      knownApp: vocab.has(`app:${canonicalApp(app)}`),
       unknown: unknown.map((t) => (t.startsWith('app:') ? t.slice(4) : t)).slice(0, 6),
+      concepts: conceptNames(app, title).slice(0, 6),
     };
   }
   res.json(out);
@@ -62,7 +65,17 @@ router.get('/model/apps', async (_req, res) => {
     .aggregate([{ $group: { _id: '$app', n: { $sum: 1 } } }, { $sort: { n: -1 } }])
     .toArray();
 
-  const apps = counted.map((c) => c._id).filter((a) => known.has(a));
+  // The model stores canonical app names ("vs code" was learned as "code"), so the label
+  // counts have to be folded the same way or an aliased app loses its place in the order.
+  const byApp = new Map();
+  for (const c of counted) {
+    const name = canonicalApp(c._id);
+    byApp.set(name, (byApp.get(name) ?? 0) + c.n);
+  }
+  const apps = [...byApp.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name]) => name)
+    .filter((a) => known.has(a));
   for (const a of known) if (!apps.includes(a)) apps.push(a);
   res.json({ apps: apps.slice(0, 30) });
 });

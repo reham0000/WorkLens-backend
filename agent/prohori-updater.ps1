@@ -13,10 +13,14 @@ $dir     = 'C:\ProgramData\OfficeMonitor'
 $agent   = Join-Path $dir 'agent.ps1'
 $verFile = Join-Path $dir 'agent.version'
 $log     = Join-Path $dir 'updater.log'
+# Touched on every run, including the quiet ones. The agent reads it and reports it, which is
+# how the Agent health page can tell "checked, nothing new" apart from "updater has stopped".
+$beat    = Join-Path $dir 'updater.last'
 function Log($m) { try { Add-Content $log ("{0}  {1}" -f (Get-Date -Format s), $m) } catch {} }
 
 try {
   if (-not (Test-Path $dir)) { exit 0 }   # agent not installed on this PC
+  try { (Get-Date -Format s) | Out-File $beat -Encoding ascii -NoNewline } catch {}
 
   $bust   = (Get-Date).Ticks
   $remote = (Invoke-WebRequest "$base/version.txt?t=$bust" -UseBasicParsing -TimeoutSec 20).Content.Trim().ToLower()

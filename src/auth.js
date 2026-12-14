@@ -3,8 +3,11 @@ import { getDb } from './db.js';
 
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
+// No fallback secret on purpose. A fixed 'dev-secret' would let anyone sign their
+// own admin token, so the server checks AUTH_SECRET at startup (assertSecrets in
+// security.js) and refuses to run without it rather than quietly using a default.
 function sign(payload) {
-  return crypto.createHmac('sha256', process.env.AUTH_SECRET || 'dev-secret').update(payload).digest('base64url');
+  return crypto.createHmac('sha256', process.env.AUTH_SECRET).update(payload).digest('base64url');
 }
 
 function safeEqual(a, b) {

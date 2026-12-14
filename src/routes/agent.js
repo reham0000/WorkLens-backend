@@ -29,6 +29,8 @@ function agentHealthFields(agent) {
   const u = agent.updater ?? {};
   return {
     agentVersion: typeof agent.version === 'string' ? agent.version.toLowerCase().slice(0, 64) : null,
+    // the readable name ($AgentVersion in agent.ps1), e.g. "1.1.0"
+    agentVersionName: typeof agent.name === 'string' ? agent.name.slice(0, 20) : null,
     agentStartedAt: isoOrNull(agent.startedAt),
     updaterInstalled: Boolean(u.installed),
     updaterLastCheck: isoOrNull(u.lastCheck),

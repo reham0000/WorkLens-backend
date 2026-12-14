@@ -21,6 +21,10 @@ export async function connectDb() {
     db.collection('alerts').createIndex({ dedupeKey: 1 }, { unique: true }),
     db.collection('alerts').createIndex({ acknowledged: 1, createdAt: -1 }),
     db.collection('alerts').createIndex({ createdAt: 1 }, { name: 'ttl_alerts', expireAfterSeconds: 30 * 86400 }),
+    // Sign-in attempts. Kept 90 days: long enough to look back after something odd,
+    // short enough that the addresses are not stored forever.
+    db.collection('authLog').createIndex({ at: -1 }),
+    db.collection('authLog').createIndex({ at: 1 }, { name: 'ttl_authlog', expireAfterSeconds: 90 * 86400 }),
     ensureScreenshotTtl(db),
   ]);
   return db;

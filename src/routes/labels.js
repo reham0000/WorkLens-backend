@@ -43,17 +43,40 @@ router.get('/labels/unlabeled', async (req, res) => {
   res.json(items);
 });
 
-// GET /api/labels -> the newest labels, plus how many there are in total.
-// The list is capped so the page stays light; `total` is the real count, which is what the
-// counter must show - otherwise it looks stuck once you pass the cap.
-const LABEL_PAGE = 1000;
-router.get('/labels', async (_req, res) => {
+// The page sizes the dashboard may offer. The server owns this list, so the browser cannot
+// ask for 100000 rows at once, and the UI's choices always match what the server will serve.
+const PAGE_SIZES = [25, 50, 100, 200];
+const DEFAULT_PAGE_SIZE = 25;
+
+/**
+ * Work out the page to serve from whatever the request asked for.
+ * Anything missing, out of range or not a number falls back to something sensible instead
+ * of failing, and the answer always reports what was actually used, so the page can follow.
+ */
+function pageFor(query, total) {
+  const asked = Number(query.pageSize);
+  const pageSize = PAGE_SIZES.includes(asked) ? asked : DEFAULT_PAGE_SIZE;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const wanted = Math.floor(Number(query.page));
+  // past the end (say, after deleting the last rows) lands on the last page, not on nothing
+  const page = Number.isFinite(wanted) ? Math.min(Math.max(1, wanted), pages) : 1;
+  return { page, pageSize, pages };
+}
+
+// GET /api/labels?page=1&pageSize=25 -> one page of labels, newest first.
+router.get('/labels', async (req, res) => {
   const labels = getDb().collection('labels');
-  const [items, total] = await Promise.all([
-    labels.find().sort({ updatedAt: -1 }).limit(LABEL_PAGE).toArray(),
-    labels.countDocuments(),
-  ]);
-  res.json({ items, total, limit: LABEL_PAGE });
+  const total = await labels.countDocuments();
+  const { page, pageSize, pages } = pageFor(req.query, total);
+
+  const items = await labels
+    .find()
+    .sort({ updatedAt: -1, _id: -1 }) // _id breaks ties, so rows never jump between pages
+    .skip((page - 1) * pageSize)
+    .limit(pageSize)
+    .toArray();
+
+  res.json({ items, total, page, pageSize, pages, pageSizes: PAGE_SIZES });
 });
 
 // POST /api/labels  { app, title, label }  or  { items: [...] }

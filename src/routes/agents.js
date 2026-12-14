@@ -80,6 +80,7 @@ router.get('/agents', async (_req, res) => {
         sinceMs: health.sinceMs,
         installedAt: e.createdAt ?? null,
         version: e.agentVersion ?? null,
+        versionName: e.agentVersionName ?? null,
         startedAt: e.agentStartedAt ?? null,
         uptimeMs: e.agentStartedAt ? now - new Date(e.agentStartedAt).getTime() : null,
         updater: {

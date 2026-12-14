@@ -4,6 +4,11 @@
 
 param([string]$ConfigPath = (Join-Path $PSScriptRoot 'config.json'))
 
+# A name for humans, shown on the Agent health page. Raise it yourself for a real change
+# (1.1.0 -> 1.2.0); publish-agent.ps1 bumps the last number on its own if you forget.
+# The auto-update still works off the file's SHA256, not this line.
+$AgentVersion = '1.1.0'
+
 $ErrorActionPreference = 'Continue'
 $cfg = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
@@ -56,7 +61,7 @@ $employeeName = if ($cfg.employeeName) { $cfg.employeeName } else { $env:USERNAM
 # ("Access is denied"), so its health is read from the files it leaves in ProgramData,
 # which every user can see.
 $agentStartedAt = (Get-Date).ToUniversalTime().ToString('o')
-$agentVersion = try { (Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLower() } catch { $null }
+$agentHash = try { (Get-FileHash $PSCommandPath -Algorithm SHA256).Hash.ToLower() } catch { $null }
 $updaterDir = 'C:\ProgramData\OfficeMonitor'
 $updaterLastChecked = [datetime]::MinValue
 $updaterInfo = $null
@@ -119,7 +124,8 @@ function Send-Queue {
     username   = $env:USERNAME
     segments   = $batch
     agent      = @{
-      version   = $agentVersion
+      version   = $agentHash
+      name      = $AgentVersion
       startedAt = $agentStartedAt
       updater   = (Get-UpdaterInfo)
     }
